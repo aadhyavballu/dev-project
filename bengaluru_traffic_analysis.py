@@ -1,15 +1,17 @@
 """
 BENGALURU TRAFFIC CONGESTION ANALYSIS
-Complete workflow:
-Preprocessing + EDA + 26 graphs + CSV reports + 10 insights
 
-Dataset: bangalore_routes1(1).csv
+Complete workflow:
+Preprocessing + EDA + 26 graphs + CSV reports + 10 insights.
 
 Install:
-pip install pandas numpy matplotlib
+    pip install pandas numpy matplotlib
 
 Run:
-python bengaluru_traffic_analysis.py
+    python bangalore_analysis.py
+
+Dataset:
+    bangalore_routes1(1).csv
 """
 
 from pathlib import Path
@@ -19,28 +21,32 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 warnings.filterwarnings("ignore", category=FutureWarning)
-plt.rcParams["axes.grid"] = True
+
+plt.rcParams.update({
+    "axes.grid": True,
+    "figure.figsize": (8, 5)
+})
 
 # ============================================================
-# 1. PATHS AND CONFIGURATION
+# 1. CONFIGURATION
 # ============================================================
 
 BASE_DIR = Path(__file__).resolve().parent
 
+POSSIBLE_FILES = [
+    "bangalore_routes1(1).csv",
+    "bangalore_routes1.csv",
+    "bangalore_routes.csv",
+    "bengRoutes1.csv"
+]
+
 OUTPUT_DIR = BASE_DIR / "outputs"
 CHART_DIR = OUTPUT_DIR / "charts"
 
-OUTPUT_DIR.mkdir(exist_ok=True)
-CHART_DIR.mkdir(exist_ok=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+CHART_DIR.mkdir(parents=True, exist_ok=True)
 
-CSV_CANDIDATES = [
-    "bangalore_routes1(1).csv",
-    "bangalore_routes1.csv",
-    "bangRoutes1.csv",
-    "bangalore_routes.csv"
-]
-
-REQUIRED = [
+REQUIRED_COLUMNS = [
     "source_location",
     "destination_location",
     "lat_src",
@@ -59,7 +65,7 @@ REQUIRED = [
     "travel_time"
 ]
 
-NUMERIC = [
+NUMERIC_COLUMNS = [
     "lat_src", "lon_src",
     "lat_dest", "lon_dest",
     "distance", "hour",
@@ -68,7 +74,7 @@ NUMERIC = [
     "signal_time", "travel_time"
 ]
 
-CONTINUOUS = [
+CONTINUOUS_COLUMNS = [
     "distance",
     "road_capacity",
     "vehicles",
@@ -76,7 +82,7 @@ CONTINUOUS = [
     "travel_time"
 ]
 
-CATEGORICAL = [
+CATEGORICAL_COLUMNS = [
     "source_location",
     "destination_location",
     "day_of_week",
@@ -98,14 +104,22 @@ def section(title):
 
 def save_chart(filename):
     plt.tight_layout()
+
     plt.savefig(
         CHART_DIR / filename,
         dpi=250,
         bbox_inches="tight"
     )
+
     plt.close()
 
-    print("Saved:", filename)
+    print("Saved graph:", filename)
+
+
+def mode_or_default(series, default="Unknown"):
+    modes = series.mode(dropna=True)
+
+    return modes.iloc[0] if not modes.empty else default
 
 
 def top_category(series):
@@ -127,109 +141,109 @@ def highest_category(series):
 
 
 # ============================================================
-# 3. LOAD DATASET
+# 3. LOAD CSV DATASET
 # ============================================================
 
 section("1. LOAD DATASET")
 
+input_file = next(
+    (
+        BASE_DIR / name
+        for name in POSSIBLE_FILES
+        if (BASE_DIR / name).is_file()
+    ),
+    None
+)
 
-def load_dataset():
+if input_file is None:
 
-    file_path = next(
-        (
-            BASE_DIR / name
-            for name in CSV_CANDIDATES
-            if (BASE_DIR / name).is_file()
-        ),
-        None
+    available_csvs = sorted(
+        p.name for p in BASE_DIR.glob("*.csv")
     )
 
-    if file_path is None:
-
-        csv_files = list(BASE_DIR.glob("*.csv"))
-
-        if len(csv_files) == 1:
-            file_path = csv_files[0]
-
-        else:
-            raise FileNotFoundError(
-                "Dataset not found.\n"
-                "Place bangalore_routes1(1).csv "
-                "in the same folder as this Python file.\n"
-                f"CSV files found: {[p.name for p in csv_files]}"
-            )
-
-    data = None
-    last_error = None
-
-    for encoding in [
-        "utf-8-sig",
-        "utf-8",
-        "cp1252",
-        "latin1"
-    ]:
-
-        try:
-            data = pd.read_csv(
-                file_path,
-                encoding=encoding
-            )
-            break
-
-        except Exception as error:
-            last_error = error
-
-    if data is None:
-        raise ValueError(
-            f"Could not read CSV: {last_error}"
-        )
-
-    data.columns = (
-        data.columns.astype(str)
-        .str.replace("\ufeff", "", regex=False)
-        .str.strip()
+    raise FileNotFoundError(
+        "CSV dataset not found.\n"
+        "Place bangalore_routes1(1).csv "
+        "in the same folder as this Python file.\n"
+        f"CSV files found: {available_csvs}"
     )
 
-    missing_columns = [
-        col for col in REQUIRED
-        if col not in data.columns
-    ]
 
-    if missing_columns:
+raw_df = None
+last_error = None
 
-        raise ValueError(
-            "Required columns missing:\n"
-            + ", ".join(missing_columns)
-            + "\nColumns found:\n"
-            + ", ".join(data.columns)
+for encoding in [
+    "utf-8-sig",
+    "utf-8",
+    "cp1252",
+    "latin1"
+]:
+
+    try:
+
+        temp = pd.read_csv(
+            input_file,
+            encoding=encoding
         )
 
-    data = data[REQUIRED].copy()
+        temp.columns = (
+            temp.columns.astype(str)
+            .str.replace("\ufeff", "", regex=False)
+            .str.strip()
+        )
 
-    print("Dataset:", file_path.name)
-    print("Dataset shape:", data.shape)
+        missing_columns = [
+            col for col in REQUIRED_COLUMNS
+            if col not in temp.columns
+        ]
 
-    print("\nFirst five rows:")
-    print(data.head())
+        if missing_columns:
 
-    print("\nDataset information:")
-    data.info()
+            raise ValueError(
+                "Dataset is missing required columns: "
+                + ", ".join(missing_columns)
+                + "\nColumns found: "
+                + ", ".join(temp.columns)
+            )
 
-    return file_path, data
+        raw_df = temp[REQUIRED_COLUMNS].copy()
+
+        break
+
+    except UnicodeDecodeError as error:
+
+        last_error = error
 
 
-input_file, raw_df = load_dataset()
+if raw_df is None:
+
+    raise ValueError(
+        f"Could not read CSV file: {last_error}"
+    )
+
 
 df = raw_df.copy()
 
+selected_sheet = "CSV dataset"
+
+print("Dataset:", input_file.name)
+print("Dataset type:", selected_sheet)
+print("Original shape:", df.shape)
+
+print("\nFirst five rows:")
+print(df.head())
+
+print("\nData information:")
+df.info()
+
 
 # ============================================================
-# 4. DATA TYPE CONVERSION
+# 4. STANDARDIZE DATA TYPES
 # ============================================================
 
 section("2. DATA TYPE CONVERSION")
 
-for col in CATEGORICAL:
+for col in CATEGORICAL_COLUMNS:
 
     df[col] = (
         df[col]
@@ -239,15 +253,21 @@ for col in CATEGORICAL:
 
     df[col] = df[col].replace(
         [
-            "", "NA", "N/A",
-            "NULL", "null",
-            "None", "-", "--"
+            "",
+            " ",
+            "NA",
+            "N/A",
+            "NULL",
+            "null",
+            "None",
+            "-",
+            "--"
         ],
         pd.NA
     )
 
 
-for col in NUMERIC:
+for col in NUMERIC_COLUMNS:
 
     df[col] = pd.to_numeric(
         df[col],
@@ -278,10 +298,7 @@ print(
     int(missing_before.sum())
 )
 
-print(
-    "Duplicate rows:",
-    duplicates
-)
+print("Duplicate rows:", duplicates)
 
 df = df.drop_duplicates().copy()
 
@@ -302,50 +319,52 @@ def flag_invalid(column, condition, rule):
     count = int(mask.sum())
 
     invalid_results.append({
+
         "column": column,
         "invalid_count": count,
         "rule": rule
+
     })
 
     if count:
         df.loc[mask, column] = np.nan
 
     print(
-        f"{column}: {count} invalid values - {rule}"
+        f"{column}: {count} invalid value(s) - {rule}"
     )
 
 
 # Latitude validation
 
-for col in ["lat_src", "lat_dest"]:
+flag_invalid(
+    "lat_src",
+    df["lat_src"].notna()
+    & ~df["lat_src"].between(-90, 90),
+    "Latitude between -90 and 90"
+)
 
-    flag_invalid(
-        col,
-        df[col].notna()
-        & ~df[col].between(-90, 90),
-        "Latitude must be between -90 and 90"
-    )
+flag_invalid(
+    "lat_dest",
+    df["lat_dest"].notna()
+    & ~df["lat_dest"].between(-90, 90),
+    "Latitude between -90 and 90"
+)
 
 
 # Longitude validation
 
-for col in ["lon_src", "lon_dest"]:
-
-    flag_invalid(
-        col,
-        df[col].notna()
-        & ~df[col].between(-180, 180),
-        "Longitude must be between -180 and 180"
-    )
-
-
-# Hour validation
+flag_invalid(
+    "lon_src",
+    df["lon_src"].notna()
+    & ~df["lon_src"].between(-180, 180),
+    "Longitude between -180 and 180"
+)
 
 flag_invalid(
-    "hour",
-    df["hour"].notna()
-    & ~df["hour"].between(0, 23),
-    "Hour must be between 0 and 23"
+    "lon_dest",
+    df["lon_dest"].notna()
+    & ~df["lon_dest"].between(-180, 180),
+    "Longitude between -180 and 180"
 )
 
 
@@ -366,6 +385,16 @@ flag_invalid(
     df["travel_time"].notna()
     & (df["travel_time"] <= 0),
     "Travel time must be positive"
+)
+
+
+# Hour validation
+
+flag_invalid(
+    "hour",
+    df["hour"].notna()
+    & ~df["hour"].between(0, 23),
+    "Hour must be between 0 and 23"
 )
 
 
@@ -411,46 +440,61 @@ pd.DataFrame(
 section("5. MISSING VALUE TREATMENT")
 
 
-# Median imputation for continuous variables and coordinates
+# Median imputation
 
-for col in CONTINUOUS + [
+for col in CONTINUOUS_COLUMNS + [
     "lat_src",
     "lon_src",
     "lat_dest",
     "lon_dest"
 ]:
 
-    if (
-        df[col].isna().any()
-        and df[col].notna().any()
-    ):
+    if df[col].isna().any():
 
-        df[col] = df[col].fillna(
-            df[col].median()
-        )
+        median_value = df[col].median()
+
+        if pd.notna(median_value):
+
+            df[col] = df[col].fillna(
+                median_value
+            )
 
 
-# Mode imputation for discrete and categorical variables
+# Mode imputation for hour and peak
 
 for col in [
     "hour",
     "is_peak"
-] + CATEGORICAL:
+]:
 
-    if (
-        df[col].isna().any()
-        and not df[col].mode(dropna=True).empty
-    ):
+    if df[col].isna().any():
+
+        modes = df[col].mode(
+            dropna=True
+        )
+
+        if not modes.empty:
+
+            df[col] = df[col].fillna(
+                modes.iloc[0]
+            )
+
+
+# Categorical columns
+
+for col in CATEGORICAL_COLUMNS:
+
+    if df[col].isna().any():
 
         df[col] = df[col].fillna(
-            df[col].mode(dropna=True).iloc[0]
+            mode_or_default(df[col])
         )
 
 
 rows_before_dropna = len(df)
 
 df = df.dropna(
-    subset=REQUIRED
+    subset=REQUIRED_COLUMNS
 ).copy()
 
 rows_removed_missing = (
@@ -464,14 +508,11 @@ print("Missing values after treatment:")
 print(missing_after)
 
 print(
-    "Rows removed:",
+    "Rows removed due to remaining missing values:",
     rows_removed_missing
 )
 
-print(
-    "Cleaned shape:",
-    df.shape
-)
+print("Cleaned shape:", df.shape)
 
 
 # Save cleaned datasets
@@ -495,16 +536,19 @@ df.to_csv(
 # Missing values comparison
 
 pd.DataFrame({
+
     "missing_before": missing_before,
     "missing_after": missing_after
+
 }).to_csv(
     OUTPUT_DIR / "missing_values_comparison.csv"
 )
 
 
-# Data quality report
+# Data quality summary
 
 pd.DataFrame([
+
     ["Original rows", len(raw_df)],
     ["Original columns", len(raw_df.columns)],
     ["Duplicate rows detected", duplicates],
@@ -517,6 +561,7 @@ pd.DataFrame([
 ], columns=[
     "Metric",
     "Value"
+
 ]).to_csv(
     OUTPUT_DIR / "data_quality_summary.csv",
     index=False
@@ -531,7 +576,7 @@ section("6. OUTLIER DETECTION USING IQR")
 
 outlier_rows = []
 
-for col in CONTINUOUS:
+for col in CONTINUOUS_COLUMNS:
 
     q1 = df[col].quantile(0.25)
 
@@ -576,8 +621,7 @@ pd.DataFrame(
 )
 
 print(
-    "Outliers are flagged for review, "
-    "not automatically deleted."
+    "Outliers are flagged for review, not automatically deleted."
 )
 
 
@@ -597,7 +641,7 @@ df.describe(
     OUTPUT_DIR / "descriptive_statistics.csv"
 )
 
-df[NUMERIC].describe().T.to_csv(
+df[NUMERIC_COLUMNS].describe().T.to_csv(
     OUTPUT_DIR / "numeric_summary.csv"
 )
 
@@ -634,7 +678,7 @@ ordered_days += [
 # 11. UNIVARIATE ANALYSIS - GRAPHS 1 TO 9
 # ============================================================
 
-section("8. UNIVARIATE ANALYSIS")
+section("8. UNIVARIATE ANALYSIS - GRAPHS 1 TO 9")
 
 
 # GRAPH 1: Distance distribution
@@ -642,7 +686,7 @@ section("8. UNIVARIATE ANALYSIS")
 plt.figure(figsize=(8, 5))
 
 plt.hist(
-    df["distance"],
+    df["distance"].dropna(),
     bins=30,
     edgecolor="black"
 )
@@ -689,7 +733,7 @@ save_chart("03_destination_locations.png")
 plt.figure(figsize=(8, 5))
 
 plt.hist(
-    df["travel_time"],
+    df["travel_time"].dropna(),
     bins=40,
     edgecolor="black"
 )
@@ -706,7 +750,7 @@ save_chart("04_travel_time_distribution.png")
 plt.figure(figsize=(8, 5))
 
 plt.hist(
-    df["speed"],
+    df["speed"].dropna(),
     bins=35,
     edgecolor="black"
 )
@@ -723,7 +767,7 @@ save_chart("05_speed_distribution.png")
 plt.figure(figsize=(8, 5))
 
 plt.hist(
-    df["vehicles"],
+    df["vehicles"].dropna(),
     bins=35,
     edgecolor="black"
 )
@@ -746,7 +790,7 @@ df["day_of_week"].value_counts().reindex(
 plt.title("Number of Route Records by Day")
 plt.xlabel("Day of Week")
 plt.ylabel("Number of Records")
-plt.xticks(rotation=0)
+plt.xticks(rotation=25)
 
 save_chart("07_records_by_day.png")
 
@@ -789,7 +833,7 @@ save_chart("09_peak_vs_nonpeak.png")
 # 12. BIVARIATE ANALYSIS - GRAPHS 10 TO 18
 # ============================================================
 
-section("9. BIVARIATE ANALYSIS")
+section("9. BIVARIATE ANALYSIS - GRAPHS 10 TO 18")
 
 
 # GRAPH 10: Distance vs travel time
@@ -812,19 +856,17 @@ save_chart("10_distance_vs_travel_time.png")
 
 # GRAPH 11: Peak vs non-peak travel time
 
-box_data = [
-    df.loc[
-        df.is_peak == value,
-        "travel_time"
-    ].dropna()
-
-    for value in [0, 1]
-]
-
 plt.figure(figsize=(8, 5))
 
 plt.boxplot(
-    box_data,
+    [
+        df.loc[
+            df["is_peak"] == v,
+            "travel_time"
+        ].dropna()
+
+        for v in [0, 1]
+    ],
     tick_labels=["Non-peak", "Peak"]
 )
 
@@ -873,7 +915,7 @@ save_chart("13_vehicles_vs_speed.png")
 
 # GRAPH 14: Weather vs speed
 
-weather_order = (
+weather_speed_order = (
     df.groupby("weather")["speed"]
     .median()
     .sort_values()
@@ -885,13 +927,13 @@ plt.figure(figsize=(9, 5))
 plt.boxplot(
     [
         df.loc[
-            df.weather == weather,
+            df["weather"] == w,
             "speed"
         ].dropna()
 
-        for weather in weather_order
+        for w in weather_speed_order
     ],
-    tick_labels=weather_order
+    tick_labels=weather_speed_order
 )
 
 plt.title("Vehicle Speed Across Weather Conditions")
@@ -916,8 +958,8 @@ speed_by_day.plot(kind="bar")
 
 plt.title("Average Speed by Day of Week")
 plt.xlabel("Day of Week")
-plt.ylabel("Average Speed")
-plt.xticks(rotation=0)
+plt.ylabel("Average Speed (dataset units)")
+plt.xticks(rotation=25)
 
 save_chart("15_average_speed_by_day.png")
 
@@ -956,7 +998,7 @@ travel_by_weather.plot(kind="bar")
 
 plt.title("Average Travel Time by Weather")
 plt.xlabel("Weather")
-plt.ylabel("Average Travel Time")
+plt.ylabel("Average Travel Time (dataset units)")
 plt.xticks(rotation=25)
 
 save_chart("17_travel_time_by_weather.png")
@@ -976,7 +1018,7 @@ travel_by_hour.plot(marker="o")
 
 plt.title("Average Travel Time by Hour")
 plt.xlabel("Hour of Day")
-plt.ylabel("Average Travel Time")
+plt.ylabel("Average Travel Time (dataset units)")
 plt.xticks(range(24))
 
 save_chart("18_travel_time_by_hour.png")
@@ -986,7 +1028,7 @@ save_chart("18_travel_time_by_hour.png")
 # 13. MULTIVARIATE ANALYSIS - GRAPHS 19 TO 26
 # ============================================================
 
-section("10. MULTIVARIATE ANALYSIS")
+section("10. MULTIVARIATE ANALYSIS - GRAPHS 19 TO 26")
 
 
 # GRAPH 19: Correlation heatmap
@@ -1013,15 +1055,16 @@ correlation.to_csv(
 
 plt.figure(figsize=(10, 7))
 
-im = plt.imshow(
+heatmap = plt.imshow(
     correlation,
     cmap="coolwarm",
     vmin=-1,
-    vmax=1
+    vmax=1,
+    aspect="auto"
 )
 
 plt.colorbar(
-    im,
+    heatmap,
     label="Correlation"
 )
 
@@ -1037,17 +1080,16 @@ plt.yticks(
     correlation.index
 )
 
-for r in range(len(correlation)):
+for row in range(len(correlation.index)):
 
-    for c in range(len(correlation.columns)):
+    for col in range(len(correlation.columns)):
 
         plt.text(
-            c,
-            r,
-            f"{correlation.iloc[r, c]:.2f}",
+            col,
+            row,
+            f"{correlation.iloc[row, col]:.2f}",
             ha="center",
-            va="center",
-            fontsize=9
+            va="center"
         )
 
 plt.title("Correlation Heatmap of Traffic Variables")
@@ -1055,7 +1097,7 @@ plt.title("Correlation Heatmap of Traffic Variables")
 save_chart("19_correlation_heatmap.png")
 
 
-# GRAPH 20: Day vs hour travel time heatmap
+# GRAPH 20: Day vs hour travel time
 
 day_hour = df.pivot_table(
     index="day_of_week",
@@ -1070,14 +1112,14 @@ day_hour.to_csv(
 
 plt.figure(figsize=(13, 6))
 
-im = plt.imshow(
+heatmap = plt.imshow(
     day_hour,
     cmap="YlOrRd",
     aspect="auto"
 )
 
 plt.colorbar(
-    im,
+    heatmap,
     label="Average travel time"
 )
 
@@ -1140,8 +1182,8 @@ top_routes = (
 plt.figure(figsize=(11, 7))
 
 plt.barh(
-    top_routes.route,
-    top_routes.record_count
+    top_routes["route"],
+    top_routes["record_count"]
 )
 
 plt.title("Top 15 Most Frequently Recorded Routes")
@@ -1153,14 +1195,9 @@ save_chart("21_top_15_routes.png")
 
 # GRAPH 22: Travel time by day and peak status
 
-weekday_peak = (
-    df.groupby(
-        ["day_of_week", "is_peak"]
-    )["travel_time"]
-    .mean()
-    .unstack()
-    .reindex(ordered_days)
-)
+weekday_peak = df.groupby(
+    ["day_of_week", "is_peak"]
+)["travel_time"].mean().unstack().reindex(ordered_days)
 
 plt.figure(figsize=(11, 6))
 
@@ -1176,8 +1213,8 @@ weekday_peak.rename(
 
 plt.title("Average Travel Time by Day and Peak Status")
 plt.xlabel("Day of Week")
-plt.ylabel("Average Travel Time")
-plt.xticks(rotation=0)
+plt.ylabel("Average Travel Time (dataset units)")
+plt.xticks(rotation=25)
 
 save_chart("22_travel_time_by_day_and_peak.png")
 
@@ -1205,7 +1242,7 @@ hour_peak_speed.rename(
 
 plt.title("Average Speed by Hour and Peak Status")
 plt.xlabel("Hour of Day")
-plt.ylabel("Average Speed")
+plt.ylabel("Average Speed (dataset units)")
 plt.xticks(range(24))
 
 save_chart("23_speed_by_hour_and_peak.png")
@@ -1234,13 +1271,13 @@ weather_peak_time.rename(
 
 plt.title("Average Travel Time by Weather and Peak Status")
 plt.xlabel("Weather")
-plt.ylabel("Average Travel Time")
+plt.ylabel("Average Travel Time (dataset units)")
 plt.xticks(rotation=25)
 
 save_chart("24_travel_time_by_weather_and_peak.png")
 
 
-# GRAPH 25: Weather vs hour travel time heatmap
+# GRAPH 25: Weather vs hour travel time
 
 hour_weather = df.pivot_table(
     index="weather",
@@ -1255,14 +1292,14 @@ hour_weather.to_csv(
 
 plt.figure(figsize=(13, 5))
 
-im = plt.imshow(
+heatmap = plt.imshow(
     hour_weather,
     cmap="YlOrRd",
     aspect="auto"
 )
 
 plt.colorbar(
-    im,
+    heatmap,
     label="Average travel time"
 )
 
@@ -1305,8 +1342,8 @@ capacity_peak_speed.rename(
 )
 
 plt.title("Average Speed by Road Capacity and Peak Status")
-plt.xlabel("Road Capacity")
-plt.ylabel("Average Speed")
+plt.xlabel("Road Capacity (dataset values)")
+plt.ylabel("Average Speed (dataset units)")
 plt.xticks(rotation=0)
 
 save_chart("26_speed_by_road_capacity_and_peak.png")
@@ -1358,56 +1395,54 @@ capacity_peak_speed.to_csv(
 # 15. TEN DATA-DRIVEN INSIGHTS
 # ============================================================
 
-section("12. TEN KEY INSIGHTS")
-
+section("12. TEN KEY INSIGHTS FROM EXPLORATORY DATA ANALYSIS")
 
 insights = []
 
 insights.append(
     f"1. Dataset coverage: {len(df):,} cleaned records "
-    f"and {len(REQUIRED)} attributes."
+    f"and {len(REQUIRED_COLUMNS)} attributes."
 )
 
 insights.append(
-    f"2. Data quality: {duplicates:,} duplicate rows "
-    f"and {int(missing_before.sum()):,} missing cells "
-    f"found before treatment."
+    f"2. Data quality: {duplicates:,} duplicate rows detected "
+    f"and {int(missing_before.sum()):,} missing cells found."
 )
 
 
 # Most frequent source
 
-src, src_n = top_category(
+source_name, source_n = top_category(
     df["source_location"]
 )
 
 insights.append(
     f"3. Most frequently recorded source: "
-    f"{src} ({src_n:,} records)."
+    f"{source_name} ({source_n:,} records)."
 )
 
 
 # Most frequent destination
 
-dest, dest_n = top_category(
+destination_name, destination_n = top_category(
     df["destination_location"]
 )
 
 insights.append(
     f"4. Most frequently recorded destination: "
-    f"{dest} ({dest_n:,} records)."
+    f"{destination_name} ({destination_n:,} records)."
 )
 
 
 # Most frequent weather
 
-weather, weather_n = top_category(
+weather_name, weather_n = top_category(
     df["weather"]
 )
 
 insights.append(
     f"5. Most frequent weather category: "
-    f"{weather} ({weather_n:,} records)."
+    f"{weather_name} ({weather_n:,} records)."
 )
 
 
@@ -1424,24 +1459,21 @@ if 0 in peak_means.index and 1 in peak_means.index:
 
     peak = float(peak_means.loc[1])
 
-    if peak > nonpeak:
-        relation = "higher than"
-    elif peak < nonpeak:
-        relation = "lower than"
-    else:
-        relation = "equal to"
+    relation = (
+        "higher than" if peak > nonpeak
+        else "lower than" if peak < nonpeak
+        else "equal to"
+    )
 
     insights.append(
         f"6. Peak-period mean travel time is {relation} "
-        f"non-peak: {peak:.6f} vs {nonpeak:.6f} "
-        f"dataset units."
+        f"non-peak: {peak:.6f} vs {nonpeak:.6f} dataset units."
     )
 
 else:
 
     insights.append(
-        "6. Peak/non-peak mean travel time "
-        "could not be compared."
+        "6. Peak/non-peak mean travel time could not be compared."
     )
 
 
@@ -1466,11 +1498,10 @@ weather_high, weather_value = highest_category(
 )
 
 insights.append(
-    f"8. Weather category with highest average "
-    f"travel time: {weather_high} "
-    f"({weather_value:.6f} dataset units)."
+    f"8. Weather category with highest average travel time: "
+    f"{weather_high} ({weather_value:.6f} dataset units)."
     if pd.notna(weather_value)
-    else "8. Weather-wise travel time unavailable."
+    else "8. Weather-wise average travel time unavailable."
 )
 
 
@@ -1497,14 +1528,14 @@ else:
 
 if correlation.shape[1] >= 2:
 
-    upper = correlation.where(
+    upper_triangle = correlation.where(
         np.triu(
             np.ones(correlation.shape),
             k=1
         ).astype(bool)
     )
 
-    pairs = upper.stack()
+    pairs = upper_triangle.stack()
 
     if not pairs.empty:
 
@@ -1539,7 +1570,7 @@ else:
     )
 
 
-# Display all insights
+# Display insights
 
 for insight in insights:
     print(insight)
@@ -1551,15 +1582,17 @@ with open(
     OUTPUT_DIR / "10_eda_insights.txt",
     "w",
     encoding="utf-8"
-) as f:
+) as output_file:
 
-    f.write(
+    output_file.write(
         "TEN KEY INSIGHTS FROM EXPLORATORY DATA ANALYSIS\n\n"
     )
 
-    f.write("\n".join(insights))
+    output_file.write(
+        "\n".join(insights)
+    )
 
-    f.write(
+    output_file.write(
         "\n\nNote: Units for travel time, speed, distance "
         "and road capacity are not documented. "
         "Values are shown in original dataset units."
@@ -1572,7 +1605,9 @@ with open(
 
 section("ANALYSIS COMPLETED SUCCESSFULLY")
 
-print("Dataset:", input_file.name)
+print("Dataset:", input_file)
+
+print("Dataset type:", selected_sheet)
 
 print("Cleaned dataset shape:", df.shape)
 
@@ -1594,10 +1629,10 @@ print(
 print("\nTo open all graphs, run:")
 print(r"explorer outputs\charts")
 
-print("\nInsights file:")
+print("\nTen insights are also saved in:")
 print(OUTPUT_DIR / "10_eda_insights.txt")
 
 print(
-    "\nNote: Travel-time, speed, distance and road-capacity "
-    "units are undocumented. Original values are retained."
+    "\nReminder: travel-time units are undocumented. "
+    "Original values are preserved; no hours/minutes conversion is assumed."
 )
